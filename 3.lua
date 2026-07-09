@@ -417,17 +417,40 @@ local excluding = {}
 -- auto-hidden remote paths (won't show in GUI but still fires)
 local autoHiddenPaths = {
 	["ReplicatedStorage.GeneralEvents.ChangeProperty"] = true,
+	["ReplicatedStorage.TimeSync.TimeSyncEvent"] = true,
+	["ReplicatedStorage.Quests.Events.QuestEvent"] = true,
+	["ReplicatedStorage.GunScripts.Events.GunShot"] = "conditional",
 }
-local function isAutoHidden(remote)
-	if not remote then return false end
+local function getRemotePath(remote)
+	if not remote then return "" end
 	local parts = {}
 	local p = remote.Parent
 	while p and p ~= game do
 		table.insert(parts, 1, p.Name)
 		p = p.Parent
 	end
-	local fullPath = table.concat(parts, ".") .. "." .. remote.Name
-	return autoHiddenPaths[fullPath] ~= nil
+	return table.concat(parts, ".") .. "." .. remote.Name
+end
+local function isAutoHidden(remote, args)
+	if not remote then return false end
+	local fullPath = getRemotePath(remote)
+	local setting = autoHiddenPaths[fullPath]
+	if setting == nil then
+		return false
+	end
+	if setting == "conditional" and fullPath == "ReplicatedStorage.GunScripts.Events.GunShot" then
+		if args then
+			for _, arg in pairs(args) do
+				if type(arg) == "table" and arg.BulletOwner then
+					if typeof(arg.BulletOwner) == "Instance" and arg.BulletOwner:IsA("Player") and arg.BulletOwner.Name == "luchake_baba0" then
+						return false
+					end
+				end
+			end
+		end
+		return true
+	end
+	return true
 end
 
 -- function info variables
@@ -591,10 +614,13 @@ function clean()
 	if #remoteLogs > max then
 		for i = 100, #remoteLogs do
 			local v = remoteLogs[i]
+			if v[2] and selected and v[2] == selected.Log then
+				continue
+			end
 			if typeof(v[1]) == "RBXScriptConnection" then
 				v[1]:Disconnect()
 			end
-			if typeof(v[2]) == "Instance" then
+			if typeof(v[2]) == "Instance" and v[2].Parent then
 				v[2]:Destroy()
 			end
 		end
@@ -1189,10 +1215,13 @@ end
 
 --- Runs on MouseButton1Click of an event frame
 function eventSelect(frame)
-	if selected and selected.Log and selected.Log.Button then
-		TweenService
-			:Create(selected.Log.Button, TweenInfo.new(0.5), { BackgroundColor3 = Color3.fromRGB(0, 0, 0) })
-			:Play()
+	if not frame or not frame.Parent then return end
+	if selected and selected.Log and selected.Log.Button and selected.Log.Button.Parent then
+		pcall(function()
+			TweenService
+				:Create(selected.Log.Button, TweenInfo.new(0.5), { BackgroundColor3 = Color3.fromRGB(0, 0, 0) })
+				:Play()
+		end)
 		selected = nil
 	end
 	for _, v in pairs(logs) do
@@ -1201,10 +1230,14 @@ function eventSelect(frame)
 		end
 	end
 	if selected and selected.Log then
-		TweenService
-			:Create(frame.Button, TweenInfo.new(0.5), { BackgroundColor3 = Color3.fromRGB(92, 126, 229) })
-			:Play()
-		codebox:setRaw(selected.GenScript)
+		pcall(function()
+			TweenService
+				:Create(frame.Button, TweenInfo.new(0.5), { BackgroundColor3 = Color3.fromRGB(92, 126, 229) })
+				:Play()
+		end)
+		if selected.GenScript then
+			codebox:setRaw(selected.GenScript)
+		end
 	end
 	if sideClosed then
 		toggleSideTray()
@@ -2251,6 +2284,12 @@ newButton("Clr Logs", function()
 end, function()
 	TextLabel.Text = "Clearing..."
 	logs = {}
+	for _, v in pairs(remoteLogs) do
+		if typeof(v[1]) == "RBXScriptConnection" then
+			pcall(v[1].Disconnect, v[1])
+		end
+	end
+	remoteLogs = {}
 	for _, v in pairs(LogList:GetChildren()) do
 		if not v:IsA("UIListLayout") then
 			v:Destroy()
@@ -2424,7 +2463,7 @@ for i,remote in ipairs(game:GetDescendants()) do
             arguments = "",
             callback = function(value)
                 if not blacklist[rem] or blacklist[rem.Name] then
-                    if not isAutoHidden(rem) then
+                    if not isAutoHidden(rem, value) then
                         newRemote('event', rem.Name, value, rem, nil, false, "abc", false)
                     end
                 end
@@ -2442,7 +2481,7 @@ game.DescendantAdded:Connect(function(remote)
             arguments = "",
             callback = function(value)
                 if not blacklist[rem] or blacklist[rem.Name] then
-                    if not isAutoHidden(rem) then
+                    if not isAutoHidden(rem, value) then
                         newRemote('event', rem.Name, value, rem, nil, false, "abc", false)
                     end
                 end
